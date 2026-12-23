@@ -2,10 +2,10 @@
 // models speak it. The path says whether to stream (`:streamGenerateContent`). Streamed answers go
 // as plain data events of the same response shape; the last one carries the tool calls, the
 // finish reason and the token counts. Gemini may leave tool call ids out: calls then get one in
-// order, and each result answers the first open call of its name. Several function responses of one content that
-// carry the same call id are one result. A function response carries its images in its `parts`, and one with an
-// `error` reads as a failed tool's result. A failure once the stream began is one more data event holding the error
-// in Google's shape.
+// order, and each result without one answers the first open call of its name that no other response of its content
+// names by id. Several function responses of one content that carry the same call id are one result. A function
+// response carries its images in its `parts`, and one with an `error` reads as a failed tool's result. A failure once
+// the stream began is one more data event holding the error in Google's shape.
 // HONOURED lists the top level fields the reader takes into the request, and IGNORED the fields it leaves out: those
 // that change neither the shape nor the content of the answer, and `safetySettings`, which tunes Google's filters with
 // a setting the wallet's chat format has no place for. The settings inside `generationConfig` have their own two
@@ -248,10 +248,16 @@ function joinedResult(first: ToolMessage['content'], next: ToolMessage['content'
 // result this same content gave for the same call id. The AI SDK's google() models send each text part of a tool's
 // result as a function response of its own for a Gemini 2 model, all with the call's id. A piece without an id joins
 // nothing: with two parallel calls of one name, joining by name gave the first call one piece and the second call
-// the rest. A response that answers no open call and no result of its content is refused.
-function takeResponse(reading: Reading, results: ToolMessage[], response: FunctionResponse): void {
+// the rest. Nor does it take a call that another response of its content names, in `named`: that response then joined
+// it, so one call held both results and the other call none. A response that answers no open call and no result of its
+// content is refused.
+function takeResponse(
+  reading: Reading, results: ToolMessage[], response: FunctionResponse, named: ReadonlySet<string | undefined>,
+): void {
   const content = functionResult(response);
-  const index = reading.open.findIndex((call) => (response.id ? call.id === response.id : call.name === response.name));
+  const index = reading.open.findIndex((call) => (
+    response.id ? call.id === response.id : call.name === response.name && !named.has(call.id)
+  ));
   if (index >= 0) {
     const [call] = reading.open.splice(index, 1);
     const result: ToolMessage = { role: 'tool', toolCallId: call.id, name: call.name, content };
@@ -268,8 +274,10 @@ function takeResponse(reading: Reading, results: ToolMessage[], response: Functi
 
 function readUser(reading: Reading, parts: WirePart[]): void {
   const results: ToolMessage[] = [];
-  for (const part of parts.filter((candidate) => candidate.functionResponse)) {
-    takeResponse(reading, results, part.functionResponse!);
+  const responses = parts.filter((part) => part.functionResponse).map((part) => part.functionResponse!);
+  const named = new Set(responses.map(({ id }) => id));
+  for (const response of responses) {
+    takeResponse(reading, results, response, named);
   }
   const rest = parts.filter((part) => !part.functionResponse).map(partOf);
   if (rest.length) {

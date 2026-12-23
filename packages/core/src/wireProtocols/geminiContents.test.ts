@@ -339,6 +339,24 @@ test('pieces join by their call id only, so two parallel calls of one name keep 
   assert.throws(() => read(), { status: 400, message: 'A function response answers search, which no open call made' });
 });
 
+// The response without an id took call a, the first of its name, and the response that names a joined it there, so call
+// a held both results and call b none.
+test('a response without an id leaves a call that another response of its content names to that response', () => {
+  const call = (id: string) => ({ functionCall: { id, name: 'search', args: {} } });
+  const piece = (title: string, id?: string) => ({ functionResponse: { id, name: 'search', response: { title } } });
+  const read = (ids: string[], ...parts: object[]) => geminiContents.read({ contents: [
+    ...QUESTION, { role: 'model', parts: ids.map(call) }, { role: 'user', parts },
+  ] }, URL_GENERATE).request.messages.slice(2);
+  const dune = { role: 'tool', toolCallId: 'a', name: 'search', content: '{"title":"Dune"}' };
+  const emma = { role: 'tool', toolCallId: 'b', name: 'search', content: '{"title":"Emma"}' };
+  assert.deepEqual(read(['a', 'b'], piece('Emma'), piece('Dune', 'a')), [emma, dune]);
+  assert.deepEqual(read(['a', 'b'], piece('Dune', 'a'), piece('Emma')), [dune, emma]);
+  // With no other call of its name open, it answers none, before the response that names the call as after it.
+  const refusal = { status: 400, message: 'A function response answers search, which no open call made' };
+  assert.throws(() => read(['a'], piece('Emma'), piece('Dune', 'a')), refusal);
+  assert.throws(() => read(['a'], piece('Dune', 'a'), piece('Emma')), refusal);
+});
+
 test('a file part whose type, data, name or address is not a text is refused with a 400 that names the field', () => {
   const read = (part: Record<string, unknown>) => geminiContents.read(
     { contents: [{ role: 'user', parts: [{ text: 'What is on this page?' }, part] }] }, URL_GENERATE,
