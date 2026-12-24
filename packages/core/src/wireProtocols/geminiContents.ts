@@ -252,7 +252,7 @@ function joinedResult(first: ToolMessage['content'], next: ToolMessage['content'
 // it, so one call held both results and the other call none. A response that answers no open call and no result of its
 // content is refused.
 function takeResponse(
-  reading: Reading, results: ToolMessage[], response: FunctionResponse, named: ReadonlySet<string | undefined>,
+  reading: Reading, results: ToolMessage[], response: FunctionResponse, named: ReadonlySet<string>,
 ): void {
   const content = functionResult(response);
   const index = reading.open.findIndex((call) => (
@@ -275,7 +275,8 @@ function takeResponse(
 function readUser(reading: Reading, parts: WirePart[]): void {
   const results: ToolMessage[] = [];
   const responses = parts.filter((part) => part.functionResponse).map((part) => part.functionResponse!);
-  const named = new Set(responses.map(({ id }) => id));
+  // Only an id that is not empty names a call, as in takeResponse.
+  const named = new Set(responses.flatMap(({ id }) => (id ? [id] : [])));
   for (const response of responses) {
     takeResponse(reading, results, response, named);
   }

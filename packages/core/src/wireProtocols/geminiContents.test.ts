@@ -355,6 +355,11 @@ test('a response without an id leaves a call that another response of its conten
   const refusal = { status: 400, message: 'A function response answers search, which no open call made' };
   assert.throws(() => read(['a'], piece('Emma'), piece('Dune', 'a')), refusal);
   assert.throws(() => read(['a'], piece('Dune', 'a'), piece('Emma')), refusal);
+  // An empty id names no call, so a response that carries one answers in order, as one without an id does.
+  assert.deepEqual(read([''], piece('Emma', '')), [{ ...emma, toolCallId: '' }]);
+  assert.deepEqual(read(['', ''], piece('Emma', ''), piece('Dune', '')), [
+    { ...emma, toolCallId: '' }, { ...dune, toolCallId: '' },
+  ]);
 });
 
 test('a file part whose type, data, name or address is not a text is refused with a 400 that names the field', () => {
